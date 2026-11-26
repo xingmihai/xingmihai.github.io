@@ -6,6 +6,7 @@ import UmamiAnalytics from "@components/analytics/UmamiAnalytics.astro";
 import CircleManager from "@components/features/CircleManager.astro";
 import CodeGroupManager from "@components/features/CodeGroupManager.astro";
 import FancyboxManager from "@components/features/FancyboxManager.astro";
+import FloatingLyrics from "@components/features/FloatingLyrics.astro";
 import FontSetup from "@components/features/FontSetup.astro";
 import FriendsShuffleManager from "@components/features/FriendsShuffleManager.astro";
 import GithubCardManager from "@components/features/GithubCardManager.astro";
@@ -569,6 +570,9 @@ const ogImageAlt = propsOgImageAlt ?? pageTitle;
     {(musicPlayerConfig.showInNavbar || musicPlayerConfig.showInSidebar !== false) && (
       <MusicPlayerView />
     )}
+
+    <!-- 悬浮歌词：底部居中三行歌词条，移动端时为一行，播放时出现，可点右侧 X 关闭 -->
+    {musicPlayerConfig.showFloatingLyrics !== false && <FloatingLyrics />}
 
 
     <!-- Sakura Effect -->
