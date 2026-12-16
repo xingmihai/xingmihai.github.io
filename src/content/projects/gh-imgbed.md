@@ -4,12 +4,13 @@ slug: gh-imgbed
 published: 2026-10-10
 draft: false
 order: 100
-description: "图片存在自己的 GitHub 仓库，通过 Cloudflare 边缘节点缓存分发的免费图床。无数据库、无自建服务器、无构建步骤。"
+description: "图片存在自己的 GitHub 仓库，通过 Cloudflare / EdgeOne 边缘节点缓存分发的免费图床。无数据库、无自建服务器、无构建步骤。"
 image: "/assets/images/projects/gh-imgbed-cover.svg"
 status: "published"
 tags:
   - JavaScript
   - Cloudflare
+  - EdgeOne
   - 图床
   - 开源
 link:
@@ -22,26 +23,28 @@ link:
 lang: "zh_CN"
 ---
 
-一个零服务器成本的免费图床：**图片存进你自己的 GitHub 仓库**，通过 Cloudflare 边缘节点缓存分发。
+一个零服务器成本的免费图床：**图片存进你自己的 GitHub 仓库**，通过 Cloudflare / EdgeOne 边缘节点缓存分发。
 
-前端是纯静态页面，后端只有两个 Cloudflare Pages Functions。没有数据库、没有自建服务器、没有构建步骤。
+前端是纯静态页面，后端是边缘函数。没有数据库、没有自建服务器、没有构建步骤。
+
+**一套代码，两个平台**：Cloudflare Pages（`functions/`）与 EdgeOne Pages / Makers（`edge-functions/`）共用 `lib/` 里的业务代码；前端通过 `GET /upload` 自动适配各自的上限与验证开关。
 
 ## 工作原理
 
-浏览器从头到尾只跟 Cloudflare 边缘节点通信，回源由服务端完成：
+浏览器从头到尾只跟 Cloudflare / EdgeOne 边缘节点通信，回源由服务端完成：
 
 ```mermaid
 graph LR
-    U["👤 浏览器"] -->|POST 上传| UP["⚙️ upload.js"]
-    U -->|GET /v2/xxx.png| V2["⚙️ v2/[[vkey]].js"]
+    U["👤 浏览器"] -->|POST 上传| UP["⚙️ upload.js<br/>边缘函数"]
+    U -->|GET /v2/xxx.png| V2["⚙️ v2 访问代理"]
     UP -->|Contents API| GH[("🗄️ GitHub 仓库<br/>images 分支")]
-    V2 -->|命中| C["⚡ 边缘缓存"]
+    V2 -->|命中| C["⚡ 边缘缓存<br/>Cloudflare / EdgeOne"]
     V2 -->|未命中| RAW["GitHub Raw"]
     RAW --> GH
     C --> U
 ```
 
-访客所在网络能否直连 GitHub，并不影响访问 —— 回源这一步发生在服务端。
+访客所在网络能否直连 GitHub，并不影响访问 —— 回源这一步发生在服务端。前端启动时先 `GET /upload` 获取平台、单文件上限（Cloudflare 20MB / EdgeOne 0.9MB）与是否启用 Turnstile；超限图片在浏览器内自动压缩到上限内，拿不到配置时按最保守假设（0.9MB、需要验证）继续。
 
 ## 为什么不用现成图床
 
@@ -59,12 +62,16 @@ graph LR
 **安全**
 
 - **可选人机验证** — 接入 Cloudflare Turnstile，一次验证放行整批上传
-- **串行上传** — 一次只传一张，避免并发触发 Cloudflare 免费额度的资源上限
+- **批次凭证绑定 IP** — 验证一次换来的 10 分钟凭证只对同一权威 IP 有效，转给别人即失效
+- **限流** — 函数内按 IP 兜底限速（每实例 120 次/分钟），平台 WAF 规则为权威限流
+- **只出图片** — 上传端扩展名白名单（无 svg/html），访问端强制 `Content-Type` + `nosniff` + sandbox CSP
+- **配置自协商** — 前端启动时向服务端要「上限多少、要不要验证」，同一份前端适配两个平台
+- **串行上传** — 一次只传一张，避免并发触发边缘函数的资源上限
 - **错误可见** — 上传失败会显示服务端给出的具体原因，而不是笼统的「网络错误」
 
 **分发**
 
-- **边缘缓存** — Cloudflare Cache API 确定性缓存，首次访问即生效
+- **边缘缓存** — 平台 Cache API 确定性缓存，首次访问即生效
 - **链接与后端解耦** — 访问统一走 `/v2/` 代理，日后换存储或 CDN，老链接不用改
 - **免域名** — 可用 `*.pages.dev`，也支持绑定自己的域名
 
@@ -118,7 +125,7 @@ git push -u origin images
 | `TURNSTILE_HOSTNAMES` | 实际访问用的完整主机名，逗号分隔 | 启用验证时必填 |
 
 :::caution[启用验证前，先换掉前端的 Site Key]
-`assets/app.js` 顶部的 `TURNSTILE_SITEKEY` 是**本项目作者的**，直接部署不会生效 ——
+`assets/app.js` 里的 `TURNSTILE_SITEKEY` 是**本项目作者的**，直接部署不会生效 ——
 该 widget 的 domains 白名单里没有你的域名，验证组件会渲染失败。它与 `TURNSTILE_SECRET`
 必须来自**同一个 widget**，跨 widget 混用同样会报 `invalid-input-secret`。
 :::
@@ -131,8 +138,10 @@ git push -u origin images
 
 Pages 构建设置：Framework preset 选 **None**，Build command 留空，输出目录 `/`。
 
+**EdgeOne Pages / Makers**：导入仓库（分支选 `main`），平台会自动识别 `edge-functions/`，生成 `/upload`、`/v2/<path>` 路由；同样无构建步骤。环境变量需在 EdgeOne 单独配置，**不会**从 Cloudflare 同步过来；改完需重新部署。详细步骤见仓库 `DEPLOY.md` 第四节。
+
 :::caution[务必关闭 Branch Preview]
-把 **Branch Preview 设为 None**（或只勾 `main`），否则每次上传图片推送到 `images` 分支都会触发构建，很快耗尽每月 500 次的免费额度。
+把 **Branch Preview 设为 None**（或只勾 `main`）；EdgeOne 则限制触发构建的分支，或只监听代码路径。否则每次上传图片推送到 `images` 分支都会触发构建，很快耗尽每月 500 次的免费额度。
 :::
 
 ## 人机验证（可选）
@@ -157,7 +166,7 @@ Turnstile token 是**一次性**的，无法在多张图之间复用。所以由
 第 2..N 张 ──带凭证──> 校验签名与有效期 ──通过──> 写入 GitHub
 ```
 
-凭证用 `TURNSTILE_SECRET` 做 HMAC-SHA256 签名，无法伪造 —— 攻击者仍须先通过一次真实验证才能拿到。批次结束后前端重置组件，下次批量需重新验证一次。
+凭证用 `TURNSTILE_SECRET` 做 HMAC-SHA256 签名并绑定请求 IP，无法伪造也无法转给他人使用 —— 攻击者仍须先通过一次真实验证才能拿到。批次结束后前端重置组件，下次批量需重新验证一次。
 
 未配置 `TURNSTILE_SECRET` 时行为不变（完全放行），可随时启用或停用 —— 万一验证出问题，删掉这个变量就能立刻恢复。
 
@@ -172,9 +181,11 @@ python3 scripts/verify_upload.py
 
 脚本会依次检查令牌有效性、仓库可访问性、写入权限、链接可访问性，并自动清理测试文件。
 
+还可以运行 `node scripts/test_core.mjs` 做无密钥的共用逻辑测试（配置端点上限、超限 413、缓存头、凭证绑定 IP 与旧格式过渡、重复 PUT 去重、进程内限流等）。
+
 ## 日常维护
 
-- **删除单张图片** — 用上传响应里的 `sha` 调 GitHub Contents API 的 DELETE，或在网页上直接删。注意边缘缓存最长保留 1 年，需立即生效要手动清缓存。
+- **删除单张图片** — 用上传响应里的 `sha` 调 GitHub Contents API 的 DELETE，或在网页上直接删。注意边缘缓存最长保留 1 年，需立即生效要手动清缓存（Cloudflare：Caching → Configuration → Purge Everything；EdgeOne：站点列表 → 清除缓存）。
 - **更换令牌** — 重新生成后更新 `GITHUB_TOKEN` 环境变量并重新部署。
 - **仓库满了** — 新建仓库与 `images` 孤儿分支，改 `GITHUB_REPO` 后重新部署。旧链接会失效。
 
@@ -182,8 +193,9 @@ python3 scripts/verify_upload.py
 
 | 现象 | 原因与处理 |
 |---|---|
-| 上传返回 403 | 令牌缺 `Contents` 读写，或 Repository access 没包含该仓库 |
-| 上传返回 422 | 同名文件冲突，代码会自动换名重试 6 次；仍失败则检查分支是否存在 |
+| 上传返回 403 | 令牌缺 `Contents` 读写，或 Repository access 没包含该仓库；也可能人机验证未通过或批次凭证过期（页面会显示具体原因） |
+| 上传返回 422 | 先核对同名文件内容：相同说明上次 PUT 已成功（响应丢失），直接返回原 sha；内容不同才换名，最多重试 6 次。仍失败则检查 `images` 分支是否存在 |
+| 上传返回 429 | 触发限流（每实例 120 次/分钟/IP），稍等再试 |
 | 多选时部分失败提示「网络错误」 | 并发做多次 base64 编码可能超出免费额度限制。默认已串行（`CONCURRENCY = 1`），仍失败就一次少选几张 |
 | 图片上传了但打不开 | 确认 `images` 分支存在且文件确实写入 |
 | 刷新后上传历史没了 | 历史存 localStorage，**按域名隔离**，换域名后读不到是浏览器行为 |
@@ -191,15 +203,17 @@ python3 scripts/verify_upload.py
 
 ## 已知限制
 
-| 限制 | 说明 |
-|---|---|
-| 单文件 20MB | 代码中已做校验 |
-| 访问路径未做白名单 | 依赖 `images` 孤儿分支隔离 |
-| GitHub API 限额 | 5000 次/小时，个人图床足够 |
-| Cloudflare 免费额度 | 请求 10 万/天，构建 500 次/月 |
-| 仓库体积 | 建议控制在 1GB 以内 |
-| 国内访问 | 可设 `IMG_CDN=jsdelivr` 改走 jsDelivr 回源 |
-| 外部依赖 | 启用人机验证后会加载 `challenges.cloudflare.com` 脚本（验证的必要条件）。其余资源全部本地 |
+| 限制 | Cloudflare 版 | EdgeOne 版 |
+|---|---|---|
+| 单文件上限 | 20MB（代码校验） | **0.9MB**（平台请求体 1MB 硬限制） |
+| 单次 CPU | 10ms（免费版，I/O 不计） | 200ms |
+| 构建次数 | 500 次/月 | 500 次/月 |
+| 请求/执行额度 | 10 万次/天 | 300 万次/月 |
+| 访问路径白名单 | 按扩展名白名单（png/jpg/jpeg/gif/webp/avif/bmp），其余 404 | 同左 |
+| GitHub API 限额 | 5000 次/小时，个人图床足够 | 同左 |
+| 仓库体积 | 建议控制在 1GB 以内 | 同左 |
+| 国内访问 | 大陆无边缘节点，可能被路由到境外；可设 `IMG_CDN=jsdelivr` | 国际版主要走海外节点；同样可设 `IMG_CDN=jsdelivr` |
+| 外部依赖 | mdui、qrcode 走 CDN；启用人机验证后额外加载 `challenges.cloudflare.com` | 同左 |
 
 ## 技术栈
 
@@ -209,7 +223,8 @@ python3 scripts/verify_upload.py
 | 组件 | [mdui 2](https://www.mdui.org/)（Web Components） |
 | 图标 | Material Icons 字体（本地自托管） |
 | 人机验证 | Cloudflare Turnstile（可选，仅保护上传接口） |
-| 后端 | Cloudflare Pages Functions |
+| 业务逻辑 | `lib/upload-core.js`、`lib/v2-core.js`（两平台共用） |
+| 平台入口 | `functions/`（Cloudflare）、`edge-functions/`（EdgeOne） |
 
 ## 许可
 
