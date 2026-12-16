@@ -121,47 +121,150 @@ const uploader = walineCfg?.imageUploader
         });
 
       effectiveConfig.imageUploader = async (file) => {
+        const ready = await prepareFile(file);
         // 已有有效凭证则直接上传，不再弹验证
-        if (!turnstilePass) {
-          if (!TURNSTILE_SITEKEY) throw new Error("未配置人机验证 sitekey");
-          const ts = await loadTurnstile();
-          const mask = buildMask();
-          let token;
+        if (turnstilePass) {
           try {
-            token = await requestToken(ts, mask);
-          } finally {
-            // 无论成功失败都销毁，避免残留
-            destroyMask(ts, mask);
+            return await upload(ready, "turnstile_pass", turnstilePass);
+          } catch (error) {
+            // 凭证过期：清掉并重走一次验证；其它错误（网络、超限等）原样抛出
+            if (!error.invalidPass) throw error;
+            turnstilePass = "";
           }
-
-          const fd = new FormData();
-          fd.append(uploader.fieldName, file);
-          fd.append("cf-turnstile-response", token);
-          return send(fd);
         }
-
-        const fd = new FormData();
-        fd.append(uploader.fieldName, file);
-        fd.append("turnstile_pass", turnstilePass);
-        return send(fd);
+        const token = await verify();
+        return upload(ready, "cf-turnstile-response", token);
       };
 
+      // 图床单文件上限由服务端 GET /upload 下发（EdgeOne 0.9MB，Cloudflare 20MB），
+      // 每个页面只问一次；拿不到就跳过压缩，让服务端按常规返回 413 提示
+      let limitPromise;
+      const getLimit = () => {
+        if (!limitPromise) {
+          limitPromise = fetch(uploader.url, { method: "GET" })
+            .then(async (res) => {
+              if (!res.ok) return null;
+              const body = await res.json();
+              const data = body && body.data;
+              const maxBytes = Number(data && data.maxBytes);
+              const maxMB = Number(data && data.maxMB);
+              if (!Number.isFinite(maxBytes) || maxBytes <= 0) return null;
+              return {
+                maxBytes,
+                maxMB:
+                  Number.isFinite(maxMB) && maxMB > 0 ? maxMB : maxBytes / 1048576,
+              };
+            })
+            .catch(() => null);
+        }
+        return limitPromise;
+      };
+
+      // 超过上限的图片先在本机重编码（与图床首页同一策略）：
+      // 非 PNG 降 JPEG 质量再逐级缩尺寸，PNG 靠缩尺寸；GIF 不压，避免丢动画
+      const shrinkToLimit = async (file, limit) => {
+        if (!/^image\//i.test(file.type) || /^image\/gif$/i.test(file.type)) {
+          return null;
+        }
+        let bmp;
+        try {
+          bmp = await createImageBitmap(file);
+        } catch {
+          return null;
+        }
+        const keepPng = /^image\/png$/i.test(file.type);
+        const type = keepPng ? "image/png" : "image/jpeg";
+        const ext = keepPng ? ".png" : ".jpg";
+        const base = (file.name || "image").replace(/\.[a-z0-9]+$/i, "");
+        const qualities = keepPng ? [undefined] : [0.9, 0.8, 0.7, 0.6, 0.5, 0.4];
+        let w = bmp.width;
+        let h = bmp.height;
+        for (let round = 0; round < 8; round++) {
+          for (const q of qualities) {
+            const blob = await new Promise((resolve) => {
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+              canvas.toBlob((b) => resolve(b), type, q);
+            });
+            if (blob && blob.size <= limit) {
+              return new File([blob], base + ext, { type });
+            }
+          }
+          w = Math.round(w * 0.75);
+          h = Math.round(h * 0.75);
+          if (w < 480 || h < 480) break;
+        }
+        return null;
+      };
+
+      const prepareFile = async (file) => {
+        const limit = await getLimit();
+        if (!limit || file.size <= limit.maxBytes) return file;
+        const smaller = await shrinkToLimit(file, limit.maxBytes);
+        if (!smaller) {
+          throw new Error(
+            "图片超过 " + limit.maxMB + "MB 上限且无法自动压缩，请先压缩后再上传"
+          );
+        }
+        return smaller;
+      };
+
+      // 弹一次验证，拿到一次性 token（用后即废）
+      const verify = async () => {
+        if (!TURNSTILE_SITEKEY) throw new Error("未配置人机验证 sitekey");
+        const ts = await loadTurnstile();
+        const mask = buildMask();
+        let token;
+        try {
+          token = await requestToken(ts, mask);
+        } finally {
+          // 无论成功失败都销毁，避免残留
+          destroyMask(ts, mask);
+        }
+        return token;
+      };
+
+      // POST 一次并把响应解析成 JSON；返回 { res, data } 交给上层判成败
       const send = async (body) => {
         const res = await fetch(uploader.url, { method: "POST", body });
         // 先取文本：出错时图床可能返回 HTML 错误页，直接 json() 会误报成网络错误
         const text = await res.text();
-        let data;
         try {
-          data = JSON.parse(text);
+          return { res, data: JSON.parse(text) };
         } catch {
           throw new Error("上传接口返回异常（非 JSON）：" + text.slice(0, 80));
         }
+      };
+
+      // 保存批次凭证：验证通过后的响应都会带。成功响应在 data.data.turnstile_pass，
+      // 413/415/502 这类失败响应在顶层 turnstile_pass，两处都要认
+      const savePass = (data) => {
+        const pass =
+          (data && data.data && data.data.turnstile_pass) ||
+          (data && data.turnstile_pass);
+        if (typeof pass === "string" && pass) turnstilePass = pass;
+      };
+
+      // 上传一次：field 为 cf-turnstile-response（一次性 token）或 turnstile_pass（批次凭证）
+      const upload = async (file, field, value) => {
+        const fd = new FormData();
+        fd.append(uploader.fieldName, file);
+        fd.append(field, value);
+        const { res, data } = await send(fd);
+        // 失败响应也可能是验证过的（例如文件超限 413），凭证照样收下，下一张免验证
+        savePass(data);
         if (!res.ok || data.success === false) {
-          throw new Error(data.error || "上传失败（HTTP " + res.status + "）");
-        }
-        // 保存批次凭证：后续上传免验证
-        if (data.data && data.data.turnstile_pass) {
-          turnstilePass = data.data.turnstile_pass;
+          const error = new Error(
+            data.error || "上传失败（HTTP " + res.status + "）"
+          );
+          // 批次凭证 TTL 10 分钟；过期时服务端回 403「凭证无效或已过期」
+          error.invalidPass =
+            field === "turnstile_pass" &&
+            res.status === 403 &&
+            /凭证/.test(error.message);
+          throw error;
         }
         const link = uploader.responsePath
           .split(".")
