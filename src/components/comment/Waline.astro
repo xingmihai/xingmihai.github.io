@@ -122,14 +122,19 @@ const uploader = walineCfg?.imageUploader
 
       effectiveConfig.imageUploader = async (file) => {
         const ready = await prepareFile(file);
-        // 已有有效凭证则直接上传，不再弹验证
-        if (turnstilePass) {
+        // 已有有效凭证则直接上传，不再弹验证；凭证过期只重试一次。
+        // 用循环而非递归：并发的另一张可能已经把 turnstilePass 换成新值
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const used = turnstilePass;
+          if (!used) break;
           try {
-            return await upload(ready, "turnstile_pass", turnstilePass);
+            return await upload(ready, "turnstile_pass", used);
           } catch (error) {
-            // 凭证过期：清掉并重走一次验证；其它错误（网络、超限等）原样抛出
+            // 其它错误（网络、超限等）原样抛出，不消耗重试
             if (!error.invalidPass) throw error;
-            turnstilePass = "";
+            // 只清掉本次用过的凭证：若已被别的上传换成新值，保留新值继续用
+            if (turnstilePass === used) turnstilePass = "";
+            if (!turnstilePass) break;
           }
         }
         const token = await verify();
@@ -137,11 +142,16 @@ const uploader = walineCfg?.imageUploader
       };
 
       // 图床单文件上限由服务端 GET /upload 下发（EdgeOne 0.9MB，Cloudflare 20MB），
-      // 每个页面只问一次；拿不到就跳过压缩，让服务端按常规返回 413 提示
+      // 成功结果整页复用；查询失败或超时不缓存，下一次上传会再试
       let limitPromise;
       const getLimit = () => {
         if (!limitPromise) {
-          limitPromise = fetch(uploader.url, { method: "GET" })
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 4000);
+          limitPromise = fetch(uploader.url, {
+            method: "GET",
+            signal: controller.signal,
+          })
             .then(async (res) => {
               if (!res.ok) return null;
               const body = await res.json();
@@ -155,15 +165,21 @@ const uploader = walineCfg?.imageUploader
                   Number.isFinite(maxMB) && maxMB > 0 ? maxMB : maxBytes / 1048576,
               };
             })
-            .catch(() => null);
+            .catch(() => null)
+            .then((limit) => {
+              clearTimeout(timer);
+              // 拿不到上限就跳过压缩（上传仍会继续，由服务端兜底），但不保留失败结果
+              if (!limit) limitPromise = undefined;
+              return limit;
+            });
         }
         return limitPromise;
       };
 
-      // 超过上限的图片先在本机重编码（与图床首页同一策略）：
-      // 非 PNG 降 JPEG 质量再逐级缩尺寸，PNG 靠缩尺寸；GIF 不压，避免丢动画
+      // 超过上限的图片先在本机重编码：只处理 JPEG（原样重编码）与 PNG（保留透明度）。
+      // WebP/AVIF 等可能带透明或动画、GIF 是动图，重编码会改变内容，一律跳过
       const shrinkToLimit = async (file, limit) => {
-        if (!/^image\//i.test(file.type) || /^image\/gif$/i.test(file.type)) {
+        if (!/^image\/(jpeg|png)$/i.test(file.type)) {
           return null;
         }
         let bmp;
@@ -192,9 +208,10 @@ const uploader = walineCfg?.imageUploader
               return new File([blob], base + ext, { type });
             }
           }
-          w = Math.round(w * 0.75);
-          h = Math.round(h * 0.75);
-          if (w < 480 || h < 480) break;
+          // 先缩到下一档再判断是否还有必要继续：每个新尺寸都要被尝试过
+          w = Math.max(1, Math.floor(w * 0.75));
+          h = Math.max(1, Math.floor(h * 0.75));
+          if (w <= 1 || h <= 1) break;
         }
         return null;
       };
