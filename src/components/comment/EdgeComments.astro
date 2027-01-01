@@ -1,0 +1,904 @@
+---
+interface Props {
+	apiUrl?: string;
+	turnstileSiteKey?: string;
+	lang?: 'zh' | 'en';
+}
+
+const {
+	apiUrl = 'https://comment.yourdomain.com',
+	turnstileSiteKey = '',
+	lang = 'en',
+} = Astro.props;
+
+const isZh = lang === 'zh';
+
+const reactions = [
+	{ key: 'like', emoji: '👍', label: isZh ? '赞' : 'Helpful' },
+	{ key: 'love', emoji: '❤️', label: isZh ? '喜欢' : 'Love' },
+	{ key: 'fire', emoji: '🔥', label: isZh ? '硬核' : 'Awesome' },
+	{ key: 'party', emoji: '🎉', label: isZh ? '祝贺' : 'Celebrate' },
+	{ key: 'thinking', emoji: '🤔', label: isZh ? '思考' : 'Thoughtful' },
+];
+
+const pickerEmojis = [
+	'😀', '😂', '🤣', '😊', '🥰', '😎', '🤔', '😮',
+	'😭', '😅', '🙏', '👍', '👎', '👏', '🙌', '🤝',
+	'💪', '🎉', '🎊', '🔥', '✨', '💡', '🚀', '💻',
+	'🛠️', '🐛', '✅', '❌', '⚠️', '❤️', '🧡', '💛',
+	'🌟', '☕', '🍻', '🐨', '🎆', '🧧', '🫡', '🤯',
+];
+---
+
+<section class="comments-section" id="comments-root" aria-label={isZh ? '文章评论' : 'Comments'}>
+	<div class="reactions-bar" id="cf-reactions-bar">
+		<p class="reactions-title">{isZh ? '觉得这篇文章怎么样？' : 'How did you like this article?'}</p>
+		<div class="reactions-grid">
+			{reactions.map((item) => (
+				<button
+					type="button"
+					class="reaction-pill"
+					data-reaction={item.key}
+					aria-pressed="false"
+					title={item.label}
+				>
+					<span class="reaction-emoji" aria-hidden="true">{item.emoji}</span>
+					<span class="reaction-label">{item.label}</span>
+					<span class="reaction-count">0</span>
+				</button>
+			))}
+		</div>
+	</div>
+
+	<h3 class="comments-title">
+		<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+		<span>{isZh ? '文章评论' : 'Comments'}</span>
+		<span id="cf-comments-count" class="comments-count-pill">0</span>
+	</h3>
+
+	<form id="cf-comment-form" class="comment-form-card" novalidate>
+		<div id="cf-reply-banner" class="reply-banner" hidden>
+			<span id="cf-reply-text"></span>
+			<button type="button" id="cf-reply-cancel" class="reply-cancel-btn">
+				{isZh ? '取消回复' : 'Cancel'}
+			</button>
+		</div>
+
+		<div class="comment-meta-grid">
+			<label class="comment-field">
+				<span class="field-label">{isZh ? '昵称 *' : 'Nickname *'}</span>
+				<input
+					type="text"
+					name="nickname"
+					maxlength="40"
+					required
+					autocomplete="name"
+					placeholder={isZh ? '怎么称呼你' : 'Your name'}
+				/>
+			</label>
+			<label class="comment-field">
+				<span class="field-label">{isZh ? '邮箱（选填，不公开）' : 'Email (optional, private)'}</span>
+				<input
+					type="email"
+					name="email"
+					maxlength="120"
+					autocomplete="email"
+					placeholder="you@example.com"
+				/>
+			</label>
+			<label class="comment-field">
+				<span class="field-label">{isZh ? '网址（选填）' : 'Website (optional)'}</span>
+				<input
+					type="url"
+					name="website"
+					maxlength="200"
+					autocomplete="url"
+					placeholder="https://"
+				/>
+			</label>
+		</div>
+
+		<!-- Honeypot field for bots -->
+		<div class="hp-field" aria-hidden="true">
+			<label>
+				Leave empty
+				<input type="text" name="website_hp" tabindex="-1" autocomplete="off" />
+			</label>
+		</div>
+
+		<label class="comment-field comment-textarea-field">
+			<textarea
+				name="content"
+				rows="4"
+				minlength="2"
+				maxlength="2000"
+				required
+				placeholder={isZh ? '写下你的想法、问题或踩坑经验...' : 'Share your thoughts, questions, or tips...'}
+			></textarea>
+		</label>
+
+		{turnstileSiteKey && (
+			<div id="cf-turnstile-box" class="turnstile-box"></div>
+		)}
+
+		<div class="comment-form-footer">
+			<div class="form-footer-left">
+				<div class="emoji-picker-wrap">
+					<button
+						type="button"
+						id="cf-emoji-btn"
+						class="emoji-toggle-btn"
+						aria-expanded="false"
+						aria-controls="cf-emoji-popover"
+					>
+						<span aria-hidden="true">😊</span>
+						<span>{isZh ? '表情' : 'Emoji'}</span>
+					</button>
+					<div id="cf-emoji-popover" class="emoji-popover" role="dialog" aria-label={isZh ? '选择表情' : 'Pick an emoji'} hidden>
+						{pickerEmojis.map((em) => (
+							<button type="button" class="emoji-item-btn" data-emoji={em}>{em}</button>
+						))}
+					</div>
+				</div>
+				<span id="cf-char-count" class="char-count">0 / 2000</span>
+			</div>
+			<button type="submit" id="cf-submit-btn" class="comment-submit-btn">
+				{isZh ? '发布评论' : 'Post Comment'}
+			</button>
+		</div>
+
+		<p id="cf-form-status" class="form-status" role="status" aria-live="polite" hidden></p>
+	</form>
+
+	<div id="cf-comments-list" class="comments-list">
+		<div class="comments-state">{isZh ? '正在加载评论...' : 'Loading comments...'}</div>
+	</div>
+</section>
+
+<style>
+	.comments-section {
+		margin-top: 4rem;
+		border-top: 1px dashed var(--border-color, rgba(148, 163, 184, 0.35));
+		padding-top: 2.5rem;
+	}
+
+	.reactions-bar {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.9rem;
+		margin-bottom: 2.75rem;
+		padding: 1.4rem 1.25rem;
+		background: var(--bg-card, rgba(255, 255, 255, 0.7));
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.3));
+		border-radius: 16px;
+	}
+
+	.reactions-title {
+		margin: 0;
+		font-size: 0.95rem;
+		font-weight: 700;
+		color: var(--text-primary, #0f172a);
+	}
+
+	.reactions-grid {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.65rem;
+	}
+
+	.reaction-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		padding: 0.45rem 0.9rem;
+		border-radius: 999px;
+		background: var(--bg-secondary, rgba(241, 245, 249, 0.8));
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+		color: var(--text-secondary, #475569);
+		font-size: 0.85rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+	}
+
+	.reaction-pill:hover,
+	.reaction-pill.active {
+		transform: translateY(-2px);
+		border-color: var(--accent-solid, #2563eb);
+		color: var(--accent-solid, #2563eb);
+		background: var(--accent-glow, rgba(37, 99, 235, 0.12));
+	}
+
+	.reaction-count {
+		font-family: ui-monospace, monospace;
+		font-size: 0.8rem;
+		font-weight: 700;
+	}
+
+	.comments-title {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		font-size: 1.45rem;
+		font-weight: 700;
+		color: var(--text-primary, #0f172a);
+		margin: 0 0 1.5rem 0;
+	}
+
+	.comments-count-pill {
+		font-size: 0.8rem;
+		font-weight: 700;
+		color: var(--accent-solid, #2563eb);
+		background: var(--accent-glow, rgba(37, 99, 235, 0.12));
+		padding: 0.1rem 0.55rem;
+		border-radius: 999px;
+	}
+
+	.comment-form-card {
+		background: var(--bg-card, rgba(255, 255, 255, 0.75));
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+		border-radius: 16px;
+		padding: 1.5rem;
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		margin-bottom: 2rem;
+		position: relative;
+		overflow: visible;
+	}
+
+	.reply-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.5rem 0.85rem;
+		border-radius: 8px;
+		background: var(--accent-glow, rgba(37, 99, 235, 0.1));
+		font-size: 0.88rem;
+		font-weight: 600;
+	}
+
+	.reply-cancel-btn {
+		background: none;
+		border: none;
+		color: var(--accent-solid, #2563eb);
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.comment-meta-grid {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 0.85rem;
+	}
+
+	.comment-field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+
+	.field-label {
+		font-size: 0.78rem;
+		font-weight: 600;
+		color: var(--text-muted, #64748b);
+	}
+
+	.comment-field input,
+	.comment-field textarea {
+		width: 100%;
+		font-family: inherit;
+		font-size: 0.95rem;
+		color: var(--text-primary, #0f172a);
+		background: var(--bg-secondary, #f8fafc);
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.4));
+		border-radius: 8px;
+		padding: 0.65rem 0.85rem;
+		box-sizing: border-box;
+		outline: none;
+	}
+
+	.comment-field textarea {
+		resize: vertical;
+		min-height: 110px;
+	}
+
+	.hp-field {
+		position: absolute;
+		left: -9999px;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.comment-form-footer {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+
+	.form-footer-left {
+		display: flex;
+		align-items: center;
+		gap: 0.85rem;
+	}
+
+	.emoji-picker-wrap {
+		position: relative;
+	}
+
+	.emoji-toggle-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 0.38rem 0.72rem;
+		border-radius: 8px;
+		background: var(--bg-secondary, #f1f5f9);
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.4));
+		font-size: 0.84rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.emoji-popover {
+		position: absolute;
+		bottom: calc(100% + 0.5rem);
+		left: 0;
+		z-index: 30;
+		display: grid;
+		grid-template-columns: repeat(8, 2rem);
+		gap: 0.2rem;
+		padding: 0.55rem;
+		background: var(--bg-card, #ffffff);
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.4));
+		border-radius: 8px;
+		box-shadow: 0 12px 30px rgba(0, 0, 0, 0.15);
+	}
+
+	.emoji-popover[hidden] {
+		display: none;
+	}
+
+	.emoji-item-btn {
+		width: 2rem;
+		height: 2rem;
+		border: none;
+		border-radius: 6px;
+		background: transparent;
+		font-size: 1.15rem;
+		cursor: pointer;
+	}
+
+	.char-count {
+		font-size: 0.8rem;
+		font-family: ui-monospace, monospace;
+		color: var(--text-muted, #64748b);
+	}
+
+	.comment-submit-btn {
+		padding: 0.6rem 1.4rem;
+		border-radius: 8px;
+		border: none;
+		background: var(--accent-solid, #2563eb);
+		color: #ffffff;
+		font-weight: 700;
+		cursor: pointer;
+	}
+
+	.form-status {
+		margin: 0;
+		font-size: 0.88rem;
+		font-weight: 600;
+		padding: 0.6rem 0.85rem;
+		border-radius: 8px;
+	}
+
+	.form-status.success { color: #059669; background: rgba(16, 185, 129, 0.12); }
+	.form-status.pending { color: #b45309; background: rgba(245, 158, 11, 0.12); }
+	.form-status.error { color: #dc2626; background: rgba(239, 68, 68, 0.1); }
+
+	.comments-list {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	:global(.comments-state) {
+		text-align: center;
+		padding: 2rem 1rem;
+		color: var(--text-muted, #64748b);
+		border: 1px dashed var(--border-color, rgba(148, 163, 184, 0.4));
+		border-radius: 12px;
+	}
+
+	:global(.comment-thread) { display: flex; flex-direction: column; gap: 0.75rem; }
+	:global(.comment-item) {
+		display: flex;
+		gap: 0.85rem;
+		padding: 1.1rem 1.25rem;
+		background: var(--bg-card, rgba(255, 255, 255, 0.75));
+		border: 1px solid var(--border-color, rgba(148, 163, 184, 0.3));
+		border-radius: 12px;
+	}
+	:global(.comment-replies) {
+		margin-left: 2.25rem;
+		padding-left: 1rem;
+		border-left: 2px solid var(--border-color, rgba(148, 163, 184, 0.3));
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+	:global(.comment-avatar) {
+		flex-shrink: 0;
+		width: 38px;
+		height: 38px;
+		border-radius: 50%;
+		color: #fff;
+		font-weight: 800;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+	:global(.comment-body) { flex: 1; min-width: 0; }
+	:global(.comment-head) { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.4rem; }
+	:global(.comment-author) { font-weight: 700; color: var(--text-primary, #0f172a); text-decoration: none; }
+	:global(.comment-admin-badge) { font-size: 0.7rem; font-weight: 700; color: #fff; background: #2563eb; padding: 0.1rem 0.45rem; border-radius: 999px; }
+	:global(.comment-time) { font-size: 0.78rem; color: var(--text-muted, #64748b); }
+	:global(.comment-reply-btn) { margin-left: auto; background: none; border: none; color: var(--text-muted, #64748b); font-weight: 600; cursor: pointer; }
+	:global(.comment-content) { margin: 0; white-space: pre-wrap; word-break: break-word; line-height: 1.65; }
+
+	@media (max-width: 720px) {
+		.comment-meta-grid { grid-template-columns: 1fr; }
+		.emoji-popover { grid-template-columns: repeat(6, 2rem); }
+		:global(.comment-replies) { margin-left: 1rem; padding-left: 0.75rem; }
+	}
+</style>
+
+<script is:inline define:vars={{ apiUrl, turnstileSiteKey, lang }}>
+	(() => {
+		const isZh = lang === 'zh';
+		const STORAGE_KEY = 'edge_comments_author';
+		const REACTIONS_STORAGE_KEY = 'edge_comments_reactions_v1';
+		const AVATAR_COLORS = ['#2563eb', '#7c3aed', '#0891b2', '#059669', '#d97706', '#dc2626', '#db2777', '#4f46e5'];
+
+		const normalizeSlug = (pathname) => {
+			let s = String(pathname || '/').split('?')[0].split('#')[0].trim();
+			if (!s.startsWith('/')) s = '/' + s;
+			if (s.length > 1 && s.endsWith('/')) s = s.replace(/\/+$/, '');
+			return s;
+		};
+
+		const avatarColor = (name) => {
+			let hash = 0;
+			for (let i = 0; i < String(name).length; i++) {
+				hash = (hash * 31 + String(name).charCodeAt(i)) >>> 0;
+			}
+			return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+		};
+
+		const safeUrl = (raw) => {
+			if (!raw) return '';
+			try {
+				const u = new URL(raw);
+				return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : '';
+			} catch {
+				return '';
+			}
+		};
+
+		const formatTime = (ms) => {
+			const diffSec = Math.floor((Date.now() - ms) / 1000);
+			if (diffSec < 60) return isZh ? '刚刚' : 'just now';
+			if (diffSec < 3600) return isZh ? `${Math.floor(diffSec / 60)} 分钟前` : `${Math.floor(diffSec / 60)}m ago`;
+			if (diffSec < 86400) return isZh ? `${Math.floor(diffSec / 3600)} 小时前` : `${Math.floor(diffSec / 3600)}h ago`;
+			return new Date(ms).toLocaleDateString(isZh ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+		};
+
+		const initComments = () => {
+			const root = document.getElementById('comments-root');
+			const form = document.getElementById('cf-comment-form');
+			const listEl = document.getElementById('cf-comments-list');
+			const countEl = document.getElementById('cf-comments-count');
+			const charCountEl = document.getElementById('cf-char-count');
+			const submitBtn = document.getElementById('cf-submit-btn');
+			const statusEl = document.getElementById('cf-form-status');
+			const replyBanner = document.getElementById('cf-reply-banner');
+			const replyText = document.getElementById('cf-reply-text');
+			const replyCancel = document.getElementById('cf-reply-cancel');
+			const turnstileBox = document.getElementById('cf-turnstile-box');
+			const emojiBtn = document.getElementById('cf-emoji-btn');
+			const emojiPopover = document.getElementById('cf-emoji-popover');
+			const reactionsBar = document.getElementById('cf-reactions-bar');
+
+			if (!root || !form || !listEl || root.dataset.initialized === '1') return;
+			root.dataset.initialized = '1';
+
+			const cleanApi = String(apiUrl || '').replace(/\/+$/, '');
+			const slug = normalizeSlug(window.location.pathname);
+
+			const nicknameInput = form.elements.nickname;
+			const emailInput = form.elements.email;
+			const websiteInput = form.elements.website;
+			const contentInput = form.elements.content;
+			const hpInput = form.elements.website_hp;
+
+			let comments = [];
+			let parentId = null;
+			let turnstileToken = '';
+			let turnstileWidgetId = null;
+
+			try {
+				const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+				if (saved && typeof saved === 'object') {
+					if (saved.nickname) nicknameInput.value = saved.nickname;
+					if (saved.email) emailInput.value = saved.email;
+					if (saved.website) websiteInput.value = saved.website;
+				}
+			} catch {}
+
+			const setStatus = (msg, type) => {
+				if (!statusEl) return;
+				if (!msg) {
+					statusEl.hidden = true;
+					statusEl.textContent = '';
+					statusEl.className = 'form-status';
+					return;
+				}
+				statusEl.textContent = msg;
+				statusEl.className = `form-status ${type}`;
+				statusEl.hidden = false;
+			};
+
+			const clearReply = () => {
+				parentId = null;
+				if (replyBanner) replyBanner.hidden = true;
+			};
+
+			const setReply = (comment) => {
+				parentId = comment.id;
+				if (replyText) replyText.textContent = isZh ? `回复 @${comment.nickname}` : `Replying to @${comment.nickname}`;
+				if (replyBanner) replyBanner.hidden = false;
+				form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+				setTimeout(() => contentInput.focus(), 250);
+			};
+
+			if (replyCancel) replyCancel.addEventListener('click', clearReply);
+			if (contentInput && charCountEl) {
+				contentInput.addEventListener('input', () => {
+					charCountEl.textContent = `${contentInput.value.length} / 2000`;
+				});
+			}
+
+			if (emojiBtn && emojiPopover && contentInput) {
+				const closePopover = () => {
+					emojiPopover.hidden = true;
+					emojiBtn.setAttribute('aria-expanded', 'false');
+				};
+				emojiBtn.addEventListener('click', (e) => {
+					e.stopPropagation();
+					const open = emojiPopover.hidden;
+					emojiPopover.hidden = !open;
+					emojiBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+				});
+				emojiPopover.addEventListener('click', (e) => {
+					const btn = e.target.closest('.emoji-item-btn');
+					if (!btn) return;
+					const em = btn.getAttribute('data-emoji') || '';
+					const start = typeof contentInput.selectionStart === 'number' ? contentInput.selectionStart : contentInput.value.length;
+					const end = typeof contentInput.selectionEnd === 'number' ? contentInput.selectionEnd : contentInput.value.length;
+					const next = contentInput.value.slice(0, start) + em + contentInput.value.slice(end);
+					if (next.length <= 2000) {
+						contentInput.value = next;
+						contentInput.focus();
+						contentInput.setSelectionRange(start + em.length, start + em.length);
+						if (charCountEl) charCountEl.textContent = `${contentInput.value.length} / 2000`;
+					}
+					closePopover();
+				});
+				document.addEventListener('click', (e) => {
+					if (!emojiPopover.hidden && !emojiPopover.contains(e.target) && e.target !== emojiBtn) closePopover();
+				});
+				document.addEventListener('keydown', (e) => {
+					if (e.key === 'Escape' && !emojiPopover.hidden) closePopover();
+				});
+			}
+
+			let reactionCounts = { like: 0, love: 0, fire: 0, party: 0, thinking: 0 };
+			const loadActiveSet = () => {
+				try {
+					const all = JSON.parse(localStorage.getItem(REACTIONS_STORAGE_KEY) || '{}');
+					return new Set(Array.isArray(all[slug]) ? all[slug] : []);
+				} catch {
+					return new Set();
+				}
+			};
+			const saveActiveSet = (set) => {
+				try {
+					const all = JSON.parse(localStorage.getItem(REACTIONS_STORAGE_KEY) || '{}');
+					all[slug] = Array.from(set);
+					localStorage.setItem(REACTIONS_STORAGE_KEY, JSON.stringify(all));
+				} catch {}
+			};
+			const activeReactions = loadActiveSet();
+
+			const renderReactions = () => {
+				if (!reactionsBar) return;
+				reactionsBar.querySelectorAll('.reaction-pill').forEach((btn) => {
+					const key = btn.getAttribute('data-reaction');
+					const countSpan = btn.querySelector('.reaction-count');
+					if (countSpan) countSpan.textContent = String(reactionCounts[key] || 0);
+					const active = activeReactions.has(key);
+					btn.classList.toggle('active', active);
+					btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+				});
+			};
+
+			const loadReactions = async () => {
+				try {
+					const resp = await fetch(`${cleanApi}/api/reactions?slug=${encodeURIComponent(slug)}`);
+					if (!resp.ok) return;
+					const data = await resp.json();
+					if (data && data.counts) {
+						reactionCounts = { ...reactionCounts, ...data.counts };
+						renderReactions();
+					}
+				} catch {}
+			};
+
+			if (reactionsBar) {
+				renderReactions();
+				reactionsBar.querySelectorAll('.reaction-pill').forEach((btn) => {
+					btn.addEventListener('click', async () => {
+						const key = btn.getAttribute('data-reaction');
+						if (!key || btn.disabled) return;
+						btn.disabled = true;
+						const wasActive = activeReactions.has(key);
+						const delta = wasActive ? -1 : 1;
+						wasActive ? activeReactions.delete(key) : activeReactions.add(key);
+						reactionCounts[key] = Math.max(0, (Number(reactionCounts[key]) || 0) + delta);
+						saveActiveSet(activeReactions);
+						renderReactions();
+
+						try {
+							const resp = await fetch(`${cleanApi}/api/reactions`, {
+								method: 'POST',
+								headers: { 'Content-Type': 'application/json' },
+								body: JSON.stringify({ slug, reaction: key, delta }),
+							});
+							if (!resp.ok) throw new Error('failed');
+							const data = await resp.json();
+							if (data?.counts) {
+								reactionCounts = { ...reactionCounts, ...data.counts };
+								renderReactions();
+							}
+						} catch {
+							wasActive ? activeReactions.add(key) : activeReactions.delete(key);
+							reactionCounts[key] = Math.max(0, (Number(reactionCounts[key]) || 0) - delta);
+							saveActiveSet(activeReactions);
+							renderReactions();
+						} finally {
+							btn.disabled = false;
+						}
+					});
+				});
+			}
+
+			const buildCard = (c, rootParentId) => {
+				const card = document.createElement('div');
+				card.className = 'comment-item';
+				const avatar = document.createElement('div');
+				avatar.className = 'comment-avatar';
+				avatar.style.background = avatarColor(c.nickname);
+				avatar.textContent = (c.nickname || '?').trim().charAt(0).toUpperCase();
+
+				const body = document.createElement('div');
+				body.className = 'comment-body';
+				const head = document.createElement('div');
+				head.className = 'comment-head';
+
+				const link = safeUrl(c.website);
+				const author = document.createElement(link ? 'a' : 'span');
+				author.className = 'comment-author';
+				if (link) {
+					author.href = link;
+					author.target = '_blank';
+					author.rel = 'nofollow noopener noreferrer ugc';
+				}
+				author.textContent = c.nickname || (isZh ? '匿名' : 'Anonymous');
+				head.appendChild(author);
+
+				if (c.is_admin === 1) {
+					const badge = document.createElement('span');
+					badge.className = 'comment-admin-badge';
+					badge.textContent = isZh ? '博主' : 'Author';
+					head.appendChild(badge);
+				}
+
+				const time = document.createElement('span');
+				time.className = 'comment-time';
+				time.textContent = formatTime(Number(c.created_at) || Date.now());
+				head.appendChild(time);
+
+				const replyBtn = document.createElement('button');
+				replyBtn.type = 'button';
+				replyBtn.className = 'comment-reply-btn';
+				replyBtn.textContent = isZh ? '回复' : 'Reply';
+				replyBtn.addEventListener('click', () => setReply({ id: rootParentId, nickname: c.nickname }));
+				head.appendChild(replyBtn);
+
+				const content = document.createElement('p');
+				content.className = 'comment-content';
+				content.textContent = c.content || '';
+
+				body.appendChild(head);
+				body.appendChild(content);
+				card.appendChild(avatar);
+				card.appendChild(body);
+				return card;
+			};
+
+			const renderComments = () => {
+				if (countEl) countEl.textContent = String(comments.length);
+				listEl.innerHTML = '';
+				if (!comments.length) {
+					const empty = document.createElement('div');
+					empty.className = 'comments-state';
+					empty.textContent = isZh ? '还没有评论，来抢个沙发吧 ✨' : 'No comments yet. Be the first ✨';
+					listEl.appendChild(empty);
+					return;
+				}
+				const ids = new Set(comments.map((c) => c.id));
+				const top = [];
+				const map = new Map();
+				comments.forEach((c) => {
+					if (c.parent_id && ids.has(c.parent_id)) {
+						if (!map.has(c.parent_id)) map.set(c.parent_id, []);
+						map.get(c.parent_id).push(c);
+					} else {
+						top.push(c);
+					}
+				});
+				top.forEach((c) => {
+					const thread = document.createElement('div');
+					thread.className = 'comment-thread';
+					thread.appendChild(buildCard(c, c.id));
+					const replies = map.get(c.id);
+					if (replies?.length) {
+						const wrap = document.createElement('div');
+						wrap.className = 'comment-replies';
+						replies.forEach((r) => wrap.appendChild(buildCard(r, c.id)));
+						thread.appendChild(wrap);
+					}
+					listEl.appendChild(thread);
+				});
+			};
+
+			const loadComments = async () => {
+				try {
+					const resp = await fetch(`${cleanApi}/api/comments?slug=${encodeURIComponent(slug)}`);
+					if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+					const data = await resp.json();
+					comments = Array.isArray(data?.comments) ? data.comments : [];
+					renderComments();
+				} catch {
+					listEl.innerHTML = '';
+					const err = document.createElement('div');
+					err.className = 'comments-state';
+					err.textContent = isZh ? '评论服务暂未就绪，请稍后再试。' : 'Comments service is unavailable.';
+					listEl.appendChild(err);
+				}
+			};
+
+			const loadTurnstile = () => {
+				if (!turnstileSiteKey || !turnstileBox) return;
+				const render = () => {
+					if (!window.turnstile || turnstileWidgetId !== null) return;
+					turnstileWidgetId = window.turnstile.render(turnstileBox, {
+						sitekey: turnstileSiteKey,
+						theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+						callback: (t) => { turnstileToken = t; },
+						'expired-callback': () => { turnstileToken = ''; },
+						'error-callback': () => { turnstileToken = ''; },
+					});
+				};
+				if (window.turnstile) return render();
+				if (!document.getElementById('cf-turnstile-script')) {
+					const s = document.createElement('script');
+					s.id = 'cf-turnstile-script';
+					s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+					s.async = true;
+					s.defer = true;
+					s.onload = render;
+					document.head.appendChild(s);
+				}
+			};
+
+			form.addEventListener('submit', async (e) => {
+				e.preventDefault();
+				setStatus('', '');
+				const nickname = nicknameInput.value.trim();
+				const email = emailInput.value.trim();
+				const website = websiteInput.value.trim();
+				const content = contentInput.value.trim();
+
+				if (!nickname) return setStatus(isZh ? '请先填写昵称' : 'Please enter your nickname.', 'error');
+				if (content.length < 2) return setStatus(isZh ? '评论内容至少 2 个字符' : 'Comment is too short.', 'error');
+				if (turnstileSiteKey && !turnstileToken) return setStatus(isZh ? '请先完成人机校验' : 'Please complete verification.', 'error');
+
+				submitBtn.disabled = true;
+				try {
+					const resp = await fetch(`${cleanApi}/api/comments`, {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							slug,
+							parent_id: parentId,
+							nickname,
+							email,
+							website,
+							content,
+							website_hp: hpInput ? hpInput.value : '',
+							turnstileToken,
+						}),
+					});
+					const data = await resp.json().catch(() => ({}));
+					if (!resp.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
+
+					try {
+						localStorage.setItem(STORAGE_KEY, JSON.stringify({ nickname, email, website }));
+					} catch {}
+					contentInput.value = '';
+					if (charCountEl) charCountEl.textContent = '0 / 2000';
+					clearReply();
+
+					if (data.status === 'pending') {
+						setStatus(isZh ? '评论已提交，审核通过后将自动展示。' : 'Submitted and awaiting moderation.', 'pending');
+					} else {
+						if (data.comment) {
+							comments.push(data.comment);
+							renderComments();
+						} else {
+							await loadComments();
+						}
+						setStatus(isZh ? '评论发布成功！' : 'Comment posted!', 'success');
+					}
+				} catch (err) {
+					setStatus(isZh ? `发布失败：${err.message}` : `Failed: ${err.message}`, 'error');
+				} finally {
+					submitBtn.disabled = false;
+					if (window.turnstile && turnstileWidgetId !== null) {
+						window.turnstile.reset(turnstileWidgetId);
+						turnstileToken = '';
+					}
+				}
+			});
+
+			if ('IntersectionObserver' in window) {
+				const observer = new IntersectionObserver(
+					(entries) => {
+						if (entries.some((entry) => entry.isIntersecting)) {
+							observer.disconnect();
+							loadComments();
+							loadReactions();
+							loadTurnstile();
+						}
+					},
+					{ rootMargin: '250px' }
+				);
+				observer.observe(root);
+			} else {
+				loadComments();
+				loadReactions();
+				loadTurnstile();
+			}
+		};
+
+		initComments();
+		document.addEventListener('astro:after-swap', initComments);
+	})();
+</script>

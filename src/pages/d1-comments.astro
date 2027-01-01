@@ -1,0 +1,14 @@
+---
+import EdgeComments from "@components/comment/EdgeComments.astro";
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+---
+
+<MainGridLayout title="D1 评论试用" description="Cloudflare Workers + D1 评论系统试用页">
+  <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+    <div class="card-base z-10 px-9 py-6 relative w-full">
+      <h1 class="text-2xl font-bold mb-2">D1 评论试用</h1>
+      <p class="mb-6 opacity-70">Cloudflare Workers + D1 + Turnstile，数据从 Waline（Neon）迁移。试试留言、回复和表态。</p>
+      <EdgeComments apiUrl="https://comment.5al.top" turnstileSiteKey="0x4AAAAAAHM1daGZ4OzO48q5" lang="zh" />
+    </div>
+  </div>
+</MainGridLayout>
