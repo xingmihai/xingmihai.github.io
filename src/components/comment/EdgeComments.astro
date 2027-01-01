@@ -119,6 +119,7 @@ const pickerEmojis = [
 
 		{turnstileSiteKey && (
 			<div id="cf-turnstile-box" class="turnstile-box"></div>
+			<div id="cf-img-turnstile-box" class="turnstile-box" hidden></div>
 		)}
 
 		<div class="comment-form-footer">
@@ -140,6 +141,8 @@ const pickerEmojis = [
 						))}
 					</div>
 				</div>
+				<button type="button" id="cf-image-btn" class="emoji-toggle-btn" title="上传图片到 img.5al.top 图床（≤0.9MB）"><span aria-hidden="true">🖼️</span><span>图片</span></button>
+				<input type="file" id="cf-image-input" accept="image/*" hidden />
 				<span id="cf-char-count" class="char-count">0 / 2000</span>
 			</div>
 			<button type="submit" id="cf-submit-btn" class="comment-submit-btn">
@@ -733,7 +736,7 @@ const pickerEmojis = [
 
 				const content = document.createElement('p');
 				content.className = 'comment-content';
-				content.textContent = c.content || '';
+				renderContent(content, c.content || '');
 
 				body.appendChild(head);
 				body.appendChild(content);
@@ -818,7 +821,80 @@ const pickerEmojis = [
 				}
 			};
 
-			form.addEventListener('submit', async (e) => {
+			
+		const renderContent = (el, text) => {
+			const re = /!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/g;
+			let last = 0, m;
+			while ((m = re.exec(text)) !== null) {
+				if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+				const img = document.createElement('img');
+				img.src = m[1]; img.alt = '图片'; img.loading = 'lazy';
+				img.style.cssText = 'max-width:100%;border-radius:10px;display:block;margin:.4rem 0;';
+				el.appendChild(img);
+				last = m.index + m[0].length;
+			}
+			if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+			if (!el.childNodes.length) el.textContent = text;
+		};
+
+		// 图片上传：img.5al.top 图床（EdgeOne，≤0.9MB，需其 Turnstile 验证）
+		const imageBtn = document.getElementById('cf-image-btn');
+		const imageInput = document.getElementById('cf-image-input');
+		const imgTurnstileBox = document.getElementById('cf-img-turnstile-box');
+		let imgToken = '', imgWidgetId = null, pendingFile = null;
+		const doUpload = async (file, token) => {
+			setStatus('正在上传图片到图床...', '');
+			const fd = new FormData();
+			fd.append('file', file);
+			fd.append('cf-turnstile-response', token);
+			try {
+				const res = await fetch('https://img.5al.top/upload', { method: 'POST', body: fd });
+				const data = await res.json().catch(() => null);
+				if (data?.success && data?.data?.link) {
+					const md = `![图片](${data.data.link})`;
+					contentInput.value = (contentInput.value ? contentInput.value + '\n' : '') + md;
+					contentInput.dispatchEvent(new Event('input'));
+					setStatus('图片已上传并插入评论', 'success');
+				} else {
+					setStatus(data?.error || `上传失败（HTTP ${res.status}）`, 'error');
+				}
+			} catch { setStatus('上传失败：网络错误', 'error'); }
+			if (window.turnstile && imgWidgetId !== null) window.turnstile.reset(imgWidgetId);
+			imgToken = '';
+		};
+		if (imageBtn && imageInput) {
+			imageBtn.addEventListener('click', () => imageInput.click());
+			imageInput.addEventListener('change', () => {
+				const file = imageInput.files?.[0];
+				imageInput.value = '';
+				if (!file) return;
+				if (file.size > 0.9 * 1024 * 1024) return setStatus('图片超过图床上限 0.9MB，请压缩后再传', 'error');
+				pendingFile = file;
+				const tryRender = () => {
+					if (!window.turnstile) return setTimeout(tryRender, 300);
+					imgTurnstileBox.hidden = false;
+					if (imgWidgetId === null) {
+						imgWidgetId = window.turnstile.render(imgTurnstileBox, {
+							sitekey: '0x4AAAAAAF_QvuEK313KdoJ6',
+							callback: (t) => { imgToken = t; if (pendingFile) { const f = pendingFile; pendingFile = null; doUpload(f, t); } },
+							'expired-callback': () => { imgToken = ''; },
+							'error-callback': () => setStatus('图床人机验证失败，请重试', 'error'),
+						});
+					} else if (imgToken) { const f = pendingFile; pendingFile = null; doUpload(f, imgToken); }
+					else window.turnstile.reset(imgWidgetId);
+				};
+				// 确保 Turnstile 脚本已加载（评论验证已加载时直接用）
+				if (!window.turnstile && !document.querySelector('script[src*="turnstile"]')) {
+					const sc = document.createElement('script');
+					sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+					sc.async = true; document.head.appendChild(sc);
+				}
+				setStatus('请完成下方人机验证后自动上传', '');
+				tryRender();
+			});
+		}
+
+form.addEventListener('submit', async (e) => {
 				e.preventDefault();
 				setStatus('', '');
 				const nickname = nicknameInput.value.trim();
