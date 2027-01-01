@@ -104,6 +104,16 @@ export const friendsConfig: FriendLink[] = [
 		enabled: true,
 		circle: false, // 是否参与圈子聚合
 	},
+	{
+		title: "云速导航",
+		imgurl: "https://7j.pw/apple-touch-icon.png",
+		desc: "简洁无广告的网址导航，精选AI工具、影视、云盘等150+优质站点",
+		siteurl: "https://www.7j.pw/",
+		tags: ["导航"],
+		weight: 2,
+		enabled: true,
+		circle: false, // 是否参与圈子聚合
+	},
 ];
 
 // 获取启用的友链并进行排序
