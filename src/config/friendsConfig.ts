@@ -46,7 +46,7 @@ export const friendsConfig: FriendLink[] = [
 	},
 	{
 		title: "萌国萌站广场",
-		imgurl: "https://icp.gov.moe/favicon.ico",
+		imgurl: "https://icp.gov.moe/images/gov.svg",
 		desc: "欢迎各位萌站长加入哦",
 		siteurl: "https://icp.gov.moe/aboutus.php",
 		tags: ["导航"],
@@ -66,7 +66,7 @@ export const friendsConfig: FriendLink[] = [
 	},
 	{
 		title: "BlogsClub",
-		imgurl: "https://www.blogsclub.org/usr/themes/default/favicon.png",
+		imgurl: "https://www.blogsclub.org/images/logo_2027.png",
 		desc: "博客俱乐部",
 		siteurl: "https://www.blogsclub.org/",
 		tags: ["导航"],
@@ -86,7 +86,7 @@ export const friendsConfig: FriendLink[] = [
 	},
 	{
 		title: "Indi · 中文独立博客",
-		imgurl: "https://indi.blog/favicon.ico",
+		imgurl: "https://indi.blog/apple-touch-icon.png",
 		desc: "收录中文独立博客，每小时检查一次 RSS",
 		siteurl: "https://indi.blog/",
 		tags: ["导航"],
